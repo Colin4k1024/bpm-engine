@@ -18,6 +18,15 @@ use std::sync::Arc;
 pub trait EventHandler: Send + Sync {
     /// Handle an event and return zero or more follow-up events for the pump to process.
     async fn handle(&self, event: &EngineEvent, ctx: &mut EngineContext) -> Vec<EngineEvent>;
+
+    /// Dispatch with error reporting. Existing infallible handlers need no changes.
+    async fn try_handle(
+        &self,
+        event: &EngineEvent,
+        ctx: &mut EngineContext,
+    ) -> Result<Vec<EngineEvent>, crate::RuntimeError> {
+        Ok(self.handle(event, ctx).await)
+    }
 }
 
 /// Execution context providing access to all storage backends.

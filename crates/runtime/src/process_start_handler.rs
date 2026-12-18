@@ -14,15 +14,26 @@ pub struct ProcessStartHandler;
 #[async_trait]
 impl EventHandler for ProcessStartHandler {
     async fn handle(&self, event: &EngineEvent, ctx: &mut EngineContext) -> Vec<EngineEvent> {
+        self.try_handle(event, ctx).await.unwrap_or_else(|error| {
+            tracing::error!(%error, "process persistence failed");
+            vec![]
+        })
+    }
+
+    async fn try_handle(
+        &self,
+        event: &EngineEvent,
+        ctx: &mut EngineContext,
+    ) -> Result<Vec<EngineEvent>, crate::RuntimeError> {
         let EngineEvent::ProcessStarted(e) = event else {
-            return vec![];
+            return Ok(vec![]);
         };
-        info!(instance_id = %e.instance_id, process_id = %e.process_id, "process started");
         let process_store = &ctx.process_store;
         let process_def_store = &ctx.process_def_store;
-        let Some(def) = process_def_store.load(&e.process_id).await.ok().flatten() else {
-            return vec![];
-        };
+        let def = process_def_store
+            .load(&e.process_id)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("unknown process definition {}", e.process_id))?;
         let token_id = uuid::Uuid::new_v4().to_string();
         let variables = e.initial_variables.clone().unwrap_or_default();
         let instance = ProcessInstance {
@@ -45,11 +56,12 @@ impl EventHandler for ProcessStartHandler {
             parent_instance_id: None,
             parent_token_id: None,
         };
-        let _ = process_store.save(&instance).await;
-        vec![EngineEvent::TokenArrived(payloads::TokenArrived {
+        process_store.save(&instance).await?;
+        info!(instance_id = %e.instance_id, process_id = %e.process_id, "process started");
+        Ok(vec![EngineEvent::TokenArrived(payloads::TokenArrived {
             instance_id: e.instance_id.clone(),
             token_id,
             node_id: def.start.to_string(),
-        })]
+        })])
     }
 }

@@ -39,4 +39,13 @@ impl BpmEngine {
     pub async fn run_async(&self, initial: EngineEvent, ctx: &mut EngineContext) {
         EventPump::run_async(&self.handlers, initial, ctx).await;
     }
+
+    /// Return the first reported handler error. No automatic replay or rollback.
+    pub async fn try_run_async(
+        &self,
+        initial: EngineEvent,
+        ctx: &mut EngineContext,
+    ) -> Result<(), crate::RuntimeError> {
+        EventPump::try_run_async(&self.handlers, initial, ctx).await
+    }
 }
