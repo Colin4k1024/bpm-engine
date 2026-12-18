@@ -16,6 +16,17 @@ impl EventPump {
         initial: EngineEvent,
         ctx: &mut EngineContext,
     ) {
+        if let Err(error) = Self::try_run_async(handlers, initial, ctx).await {
+            tracing::error!(%error, "event dispatch stopped");
+        }
+    }
+
+    /// Stop on the first reported error. Prior writes are not rolled back.
+    pub async fn try_run_async(
+        handlers: &[Box<dyn EventHandler>],
+        initial: EngineEvent,
+        ctx: &mut EngineContext,
+    ) -> Result<(), crate::RuntimeError> {
         let instance_id = match &initial {
             EngineEvent::ProcessStarted(p) => Some(p.instance_id.clone()),
             EngineEvent::TokenArrived(p) => Some(p.instance_id.clone()),
@@ -45,7 +56,7 @@ impl EventPump {
         while let Some(event) = queue.pop_front() {
             debug!(event = ?event, "event pump dispatch");
             for handler in handlers {
-                let new_events = handler.handle(&event, ctx).await;
+                let new_events = handler.try_handle(&event, ctx).await?;
                 queue.extend(new_events);
             }
         }
@@ -61,6 +72,7 @@ impl EventPump {
                 metrics::counter!("bpm_engine_errors_total").increment(1);
             }
         }
+        Ok(())
     }
 }
 
