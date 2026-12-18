@@ -10,6 +10,21 @@ use std::collections::HashMap;
 
 const CAMUNDA_NS: &str = "http://camunda.org/schema/1.0/bpmn";
 
+/// Report an unsupported message task before its flows become dangling references.
+fn check_message_task(child: &roxmltree::Node) -> Result<(), ParseError> {
+    let tag = child.tag_name();
+    if matches!(tag.name(), "receiveTask" | "sendTask")
+        && matches!(
+            tag.namespace(),
+            None | Some("http://www.omg.org/spec/BPMN/20100524/MODEL")
+        )
+    {
+        let id = child.attribute("id").unwrap_or("<missing id>");
+        return Err(ParseError::UnknownElement(format!("{} ({id})", tag.name())));
+    }
+    Ok(())
+}
+
 /// Parse BPMN 2.0 XML into a single process (first process in definitions).
 pub fn parse(xml: &str) -> Result<BpmnProcess, ParseError> {
     let doc = Document::parse(xml).map_err(ParseError::InvalidXml)?;
@@ -56,6 +71,7 @@ pub fn parse(xml: &str) -> Result<BpmnProcess, ParseError> {
     let mut sequence_flows: Vec<BpmnSequenceFlow> = Vec::new();
 
     for child in process.children() {
+        check_message_task(&child)?;
         if !child.is_element() {
             continue;
         }
@@ -469,6 +485,7 @@ fn parse_sub_process(
     let mut inner_flows: Vec<BpmnSequenceFlow> = Vec::new();
 
     for child in node.children() {
+        check_message_task(&child)?;
         if !child.is_element() {
             continue;
         }
